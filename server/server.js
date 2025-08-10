@@ -24,10 +24,8 @@ const __dirname = path.dirname(__filename);
 // Security & parsing
 app.use(
   helmet({
-    // Allow images (and other static assets) to be embedded by a different origin (e.g., client on :5174)
-    crossOriginResourcePolicy: { policy: "cross-origin" },
-    // Relax in dev to avoid COEP issues with mixed local resources
-    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: "cross-origin" }, // allow cross-origin images (client + API on different hosts)
+    crossOriginEmbedderPolicy: false, // relax in dev to avoid COEP issues
   })
 );
 app.use(express.json());
@@ -35,20 +33,35 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use(morgan("dev"));
 
-// CORS
+// CORS (localhost, *.vercel.app previews, and any explicit domains in CLIENT_URL)
 app.use(
   cors({
     origin: (origin, cb) => {
-      const allowed = process.env.CLIENT_URL?.split(",") || [];
+      const allowed =
+        process.env.CLIENT_URL?.split(",").map(s => s.trim()).filter(Boolean) || [];
       const isLocal = origin?.startsWith("http://localhost");
-      if (!origin || isLocal || allowed.includes(origin)) return cb(null, true);
+
+      let isVercel = false;
+      if (origin) {
+        try {
+          const host = new URL(origin).hostname;
+          // allows all Vercel preview URLs like https://<branch>--<proj>.vercel.app
+          isVercel = host.endsWith(".vercel.app");
+        } catch {
+          // ignore parse errors
+        }
+      }
+
+      if (!origin || isLocal || isVercel || allowed.includes(origin)) {
+        return cb(null, true);
+      }
       return cb(new Error("CORS blocked"));
     },
     credentials: true,
   })
 );
 
-// Serve static assets (product images, etc.)
+// Static assets (product images, etc.)
 app.use("/assets", express.static(path.join(__dirname, "public", "assets")));
 
 // Health
@@ -71,6 +84,8 @@ const PORT = process.env.PORT || 5051;
 
 connectDB().then(() => {
   app.listen(PORT, () => {
-    console.log(`== ShopSwift API running on http://localhost:${PORT}`);
+    console.log(
+      `== ShopSwift API running on port ${PORT} (env: ${process.env.NODE_ENV || "dev"})`
+    );
   });
 });
